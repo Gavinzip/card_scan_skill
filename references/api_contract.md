@@ -1,0 +1,106 @@
+# Renaiss Card Scan API Contract
+
+## Base URLs
+
+- Production API: `https://renaissscan.zeabur.app`
+- Machine-readable OpenAPI: `https://renaissscan.zeabur.app/openapi.json`
+- Swagger UI: `https://renaissscan.zeabur.app/docs`
+- Local dev default: `http://127.0.0.1:8080`
+
+## Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api` | Basic API information |
+| `GET` | `/health` | Service, model, index, OCR, crop status |
+| `POST` | `/warmup` | Preload indexes/models |
+| `POST` | `/detect-cards` | Detect/crop cards without recognition |
+| `POST` | `/recognize` | Single-card recognition |
+| `POST` | `/recognize-cards` | Multi-card detection plus recognition |
+| `GET` | `/reference-images/...` | Reference image route used by results |
+
+All image uploads use `multipart/form-data` with field name `file`.
+
+## Single Card Recognition
+
+```bash
+curl -X POST "https://renaissscan.zeabur.app/recognize?crop=true&crop_mode=tcgp_obb&fallback_to_original=true&top_k=5&per_index_top_k=5&language_rerank=true&language_ocr=true" \
+  -F "file=@/path/to/card.jpeg"
+```
+
+Important parameters:
+
+| Parameter | Typical value | Notes |
+| --- | --- | --- |
+| `crop` | `true` | Enable server crop |
+| `crop_mode` | `tcgp_obb` | Other modes include `auto`, `yolo`, `u2netp`, `contour`, `fixed_inner_card`, `original` |
+| `fallback_to_original` | `true` | Keep recognition going if crop fails, but report fallback |
+| `top_k` | `5` | Results to return |
+| `per_index_top_k` | `5` | Candidates per configured index |
+| `language_rerank` | `true` | Language rerank |
+| `language_ocr` | `true` | OCR-based language hint |
+| `language_ocr_engine` | `rapidocr` | Default OCR engine |
+| `card_code_ocr` | server default | OCR card number/code |
+| `visual_rerank` | `false` by default | SigLIP visual rerank when explicitly needed |
+| `slab_barcode_lookup` | `true` | Slab barcode/label lookup |
+| `include_debug_crop_base64` | `false` normally | Enable only when saving or inspecting crop output |
+| `ai_analysis` | `false` normally | Enable only when the user explicitly asks for AI advice/recommendations |
+| `ai_analysis_provider` | server default | Optional server-side AI provider |
+| `ai_analysis_locale` | `zh-TW` | Locale for AI advice text |
+
+## Result Fields To Use
+
+Use top result fields directly:
+
+- `results[0].card_id`
+- `results[0].canonical_id`
+- `results[0].set_id`
+- `results[0].card_code`
+- `results[0].language`
+- `results[0].variant`
+- `results[0].edition`
+- `results[0].name`, `name_en`, `name_ja`
+- `results[0].score`
+- `results[0].snkr.product_id`
+- `results[0].snkr.product_name`
+- `results[0].snkr.url`
+- `results[0].snkr.min_price`
+- `results[0].snkr.min_price_format`
+- `ai_analysis.summary`, `ai_analysis.suggestions`, `ai_analysis.report_markdown` only when `ai_analysis=true`
+
+The skill intentionally does not add resolver metadata. If `results[0].snkr.product_id` is present, use it. If it is missing, report that the scanner did not return a SNKR ID for the top candidate.
+
+## Health Rules
+
+Before relying on `tcgp_obb`, inspect `/health`:
+
+- `available_indexes`: should show usable indexes, commonly `pokemon_en`, `pokemon_ja`, and `onepiece`.
+- `device`: may be `cpu` on Zeabur; first requests can be slower.
+- `tcgp_obb_model_exists=false`: the deployed local OBB file is missing. The service may still try a hub model or a fallback path, but this must be reported.
+- `tcgp_obb_model_loaded=false`: not necessarily fatal before the first crop request, but mention it when diagnosing.
+
+Do not hide crop fallback. Always inspect and report `crop.status` and `crop.fallback_used`.
+
+## Multi-Card Detection
+
+```bash
+curl -X POST "https://renaissscan.zeabur.app/detect-cards?detector=tcgp_obb&max_cards=20&include_crop_base64=false" \
+  -F "file=@/path/to/photo.jpeg"
+```
+
+For recognition of multiple cards:
+
+```bash
+curl -X POST "https://renaissscan.zeabur.app/recognize-cards?detector=tcgp_obb&max_cards=20&top_k=5" \
+  -F "file=@/path/to/binder.jpeg"
+```
+
+## Browser CORS
+
+Server-to-server calls from Codex or a backend are fine. A browser frontend on another origin needs Zeabur configuration such as:
+
+```text
+CARD_SCAN_CORS_ORIGINS=https://your-site.example
+```
+
+Use `*` only for temporary development testing.

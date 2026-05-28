@@ -1,0 +1,91 @@
+---
+name: renaiss-card-scan
+description: Use when the user wants to identify TCG cards from image files through the Renaiss card scanner API, get the top candidate's SNKRDUNK product_id directly, inspect or warm the API, detect multiple cards, or prepare server-side price/poster follow-ups without doing client-side SNKR or PriceCharting scraping or local Playwright poster rendering.
+---
+
+# Renaiss Card Scan
+
+## Purpose
+
+This skill is a thin entry point for the Renaiss card scanner service. The server is the source of truth for recognition, SNKR product metadata, prices when returned by the API, and any future poster generation.
+
+Default API base:
+
+```text
+https://renaissscan.zeabur.app
+```
+
+Override it with `CARD_SCAN_API_BASE` or `--api-base`, for example `http://127.0.0.1:8080`.
+
+## Core Rules
+
+- Do not scrape SNKRDUNK, PriceCharting, or other market sources from the skill.
+- Do not run local Playwright/browser poster generation from the skill.
+- For SNKR product IDs, use the top scanner candidate directly: `results[0].snkr.product_id`.
+- If the top candidate has no SNKR ID, say it is missing. Do not invent a product ID.
+- If several candidates are returned, show the top candidate first and list the remaining candidates for manual choice.
+- Do not require `resolution_source`, `confidence`, or `ambiguity_reason`; only include those fields if the server itself returns them.
+- Always surface crop health and fallback information. If `tcgp_obb_model_exists=false`, `tcgp_obb_model_loaded=false`, or `crop.fallback_used=true`, mention it.
+
+## Recognition Workflow
+
+1. Make sure the user supplied a local image path or an accessible uploaded image file.
+2. Run a health check unless the user asks to skip it:
+
+```bash
+python3 ~/.codex/skills/renaiss-card-scan/scripts/recognize_card.py health
+```
+
+3. Recognize a single card:
+
+```bash
+python3 ~/.codex/skills/renaiss-card-scan/scripts/recognize_card.py recognize /absolute/path/to/card.jpg
+```
+
+The helper defaults to:
+
+- `crop=true`
+- `crop_mode=tcgp_obb`
+- `fallback_to_original=true`
+- `top_k=5`
+- `per_index_top_k=5`
+- `language_rerank=true`
+- `language_ocr=true`
+- `slab_barcode_lookup=true`
+
+4. In the user response, report:
+
+- top card identity: name, set, number/card code, language, variant/edition if available
+- top SNKR product ID directly from the top candidate
+- SNKR URL and price if already returned by the API
+- crop status, fallback status, and any health warnings
+- candidate list when useful
+
+## Multi-Card Detection
+
+Use `/detect-cards` only when the user wants card boxes/crops or a photo contains many cards:
+
+```bash
+python3 /Users/xiecongfeng/.codex/skills/renaiss-card-scan/scripts/recognize_card.py detect /absolute/path/to/binder.jpg
+```
+
+Use `/recognize-cards` only when the server-side multi-card recognition endpoint is needed. See `references/api_contract.md` for endpoint details before using it directly.
+
+## Price And Poster Requests
+
+If the user asks to check prices or generate a poster, first use the top SNKR product ID from recognition. Then:
+
+- If the API exposes a server-side price or poster endpoint, call that endpoint.
+- Poster output must use the existing TCGPro poster design, not an ad hoc layout. The canonical implementation is `image_generator.generate_report(...)` from `https://github.com/Gavinzip/Tcg_pro_bot.git`, using the v3 templates `templates/v3/ai_studio_code (1).html` and `templates/v3/ai_studio_code.html`.
+- Market posters and text reports should directly show both Raw and PSA 10 prices when SNKRDUNK history data is available. Treat Raw as SNKRDUNK condition `A` unless the server returns a stricter raw bucket, and treat PSA 10 as condition `PSA 10`. Include latest, average, count, and source/product_id.
+- Do not append a separate Raw-vs-PSA price strip outside the TCGPro template. Put Raw pricing into the market-data poster itself: the former PriceCharting panel should become a clearly labeled Raw/A price trend/table when Raw history data is available.
+- Apply IQR quartile outlier filtering per bucket before charting or averaging market prices: keep records from `Q1 - 1.5*IQR` through `Q3 + 1.5*IQR`, and disclose how many records were excluded.
+- Text reports should follow a compact TCGPro Markdown shape: disclaimer, `# MARKET REPORT GENERATED`, card identity, direct Raw/A and PSA 10 price summary, recent transaction sections, IQR-filtered statistics, and source links.
+- Do not include the older prose-heavy sections by default: `市場熱度`, `卡片特點`, `收藏價值`, `競技頻率`.
+- Do not append `ai_analysis.report_markdown` by default. Request or include `ai_analysis` only when the user explicitly asks for AI advice/recommendations. The server may use a grading-card knowledge base from `CARD_SCAN_KNOWLEDGE_BASE_PATH`; do not run separate client-side AI analysis in the skill.
+- If no server-side poster endpoint is available, say that the scanner returned only recognition/SNKR metadata. For an explicit one-off preview/debug request, it is acceptable to render locally with the TCGPro v3 templates and clearly label the output as a preview.
+- If `/recognize` already returned `snkr.min_price` or `snkr.min_price_format`, it is safe to display that value as server-provided data.
+
+## Reference
+
+Read `references/api_contract.md` when you need endpoint parameters, response fields, CORS notes, or direct curl examples.
