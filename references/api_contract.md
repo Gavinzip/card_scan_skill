@@ -17,6 +17,8 @@
 | `POST` | `/detect-cards` | Detect/crop cards without recognition |
 | `POST` | `/recognize` | Single-card recognition |
 | `POST` | `/recognize-cards` | Multi-card detection plus recognition |
+| `POST` | `/market-report` | Recognition plus SNKRDUNK Raw/A and PSA 10 prices, Markdown report, and TCGPro poster files |
+| `GET` | `/reports/{report_id}/{filename}` | Generated Markdown/PNG report file route |
 | `GET` | `/reference-images/...` | Reference image route used by results |
 
 All image uploads use `multipart/form-data` with field name `file`.
@@ -44,9 +46,6 @@ Important parameters:
 | `visual_rerank` | `false` by default | SigLIP visual rerank when explicitly needed |
 | `slab_barcode_lookup` | `true` | Slab barcode/label lookup |
 | `include_debug_crop_base64` | `false` normally | Enable only when saving or inspecting crop output |
-| `ai_analysis` | `false` normally | Enable only when the user explicitly asks for AI advice/recommendations |
-| `ai_analysis_provider` | server default | Optional server-side AI provider |
-| `ai_analysis_locale` | `zh-TW` | Locale for AI advice text |
 
 ## Result Fields To Use
 
@@ -66,9 +65,45 @@ Use top result fields directly:
 - `results[0].snkr.url`
 - `results[0].snkr.min_price`
 - `results[0].snkr.min_price_format`
-- `ai_analysis.summary`, `ai_analysis.suggestions`, `ai_analysis.report_markdown` only when `ai_analysis=true`
 
 The skill intentionally does not add resolver metadata. If `results[0].snkr.product_id` is present, use it. If it is missing, report that the scanner did not return a SNKR ID for the top candidate.
+
+## Market Report
+
+Use this endpoint when the user asks for prices, the text report, or posters:
+
+```bash
+curl -X POST "https://renaissscan.zeabur.app/market-report?crop=true&crop_mode=tcgp_obb&fallback_to_original=true&top_k=5&include_posters=true" \
+  -F "file=@/path/to/card.jpeg"
+```
+
+Important parameters:
+
+| Parameter | Typical value | Notes |
+| --- | --- | --- |
+| `include_posters` | `true` | Generate TCGPro profile and market-data PNGs |
+| `include_poster_base64` | `false` | Use URLs by default; enable only if a client needs inline PNG payloads |
+| `jpy_rate` | server default | JPY/USD conversion used for poster labels |
+
+Important response fields:
+
+- `recognition`: the recognition payload used for this report
+- `snkr.product_id`: SNKRDUNK product ID used for history lookup
+- `snkr.history_status`: status of the SNKRDUNK trading-history request
+- `prices.source`: expected to be SNKRDUNK trading histories
+- `prices.iqr_method`: outlier filter rule
+- `prices.raw_A.latest_price_usd`
+- `prices.raw_A.iqr_average_usd`
+- `prices.raw_A.kept_count`, `total_count`, `outlier_count`
+- `prices.psa_10.latest_price_usd`
+- `prices.psa_10.iqr_average_usd`
+- `prices.psa_10.kept_count`, `total_count`, `outlier_count`
+- `markdown`: compact TCGPro Markdown report
+- `files.markdown.url`
+- `files.profile.url`
+- `files.market_data.url`
+
+If production `/openapi.json` does not list `/market-report`, say production has not deployed the report/poster endpoint yet. Do not fall back to client-side SNKR scraping, PriceCharting scraping, or local Playwright poster rendering unless the user explicitly asks for a one-off local preview.
 
 ## Health Rules
 

@@ -37,18 +37,19 @@ Recognize one card:
 python3 ~/.codex/skills/renaiss-card-scan/scripts/recognize_card.py recognize /absolute/path/to/card.jpg
 ```
 
+Generate the server-side market report and TCGPro posters when the selected API
+base has `/market-report` deployed:
+
+```bash
+curl -F "file=@/absolute/path/to/card.jpg" \
+  "https://renaissscan.zeabur.app/market-report?crop=true&crop_mode=tcgp_obb&fallback_to_original=true&top_k=5&include_posters=true"
+```
+
 Save full JSON:
 
 ```bash
 python3 ~/.codex/skills/renaiss-card-scan/scripts/recognize_card.py recognize /absolute/path/to/card.jpg \
   --json-out /tmp/card_scan_result.json
-```
-
-AI advice is opt-in only:
-
-```bash
-python3 ~/.codex/skills/renaiss-card-scan/scripts/recognize_card.py recognize /absolute/path/to/card.jpg \
-  --ai-analysis
 ```
 
 Override API base:
@@ -60,5 +61,4 @@ python3 ~/.codex/skills/renaiss-card-scan/scripts/recognize_card.py health
 
 ## Scope
 
-The skill does not scrape SNKRDUNK, PriceCharting, or render posters locally by default. Recognition, SNKR product metadata, prices, posters, and optional AI advice should be handled by server-side APIs.
-
+The skill does not scrape SNKRDUNK, PriceCharting, or render posters locally by default. Recognition, SNKR product metadata, Raw/A and PSA 10 prices, Markdown reports, and TCGPro posters should be handled by server-side APIs.

@@ -1,13 +1,13 @@
 ---
 name: renaiss-card-scan
-description: Use when the user wants to identify TCG cards from image files through the Renaiss card scanner API, get the top candidate's SNKRDUNK product_id directly, inspect or warm the API, detect multiple cards, or prepare server-side price/poster follow-ups without doing client-side SNKR or PriceCharting scraping or local Playwright poster rendering.
+description: Use when the user wants to identify TCG cards from image files through the Renaiss card scanner API, get the top candidate's SNKRDUNK product_id directly, inspect or warm the API, detect multiple cards, or request the server-side market report with Raw/A and PSA 10 prices, Markdown, and TCGPro poster output without doing client-side SNKR or PriceCharting scraping or local Playwright poster rendering.
 ---
 
 # Renaiss Card Scan
 
 ## Purpose
 
-This skill is a thin entry point for the Renaiss card scanner service. The server is the source of truth for recognition, SNKR product metadata, prices when returned by the API, and any future poster generation.
+This skill is a thin entry point for the Renaiss card scanner service. The server is the source of truth for recognition, SNKR product metadata, Raw/A and PSA 10 prices, Markdown reports, and TCGPro poster generation.
 
 Default API base:
 
@@ -21,6 +21,8 @@ Override it with `CARD_SCAN_API_BASE` or `--api-base`, for example `http://127.0
 
 - Do not scrape SNKRDUNK, PriceCharting, or other market sources from the skill.
 - Do not run local Playwright/browser poster generation from the skill.
+- For price, report, or poster requests, call the same card scan server's `/market-report` endpoint when it is available.
+- Before claiming production supports reports/posters, check `/openapi.json` or `/api`. If `/market-report` is not present, say production has not deployed that endpoint yet and offer to use a local/dev API base if one is available.
 - For SNKR product IDs, use the top scanner candidate directly: `results[0].snkr.product_id`.
 - If the top candidate has no SNKR ID, say it is missing. Do not invent a product ID.
 - If several candidates are returned, show the top candidate first and list the remaining candidates for manual choice.
@@ -73,17 +75,32 @@ Use `/recognize-cards` only when the server-side multi-card recognition endpoint
 
 ## Price And Poster Requests
 
-If the user asks to check prices or generate a poster, first use the top SNKR product ID from recognition. Then:
+If the user asks to check prices, produce the text report, or generate a poster, use `/market-report` directly. This endpoint uploads the image once, runs recognition server-side, uses the top candidate's SNKRDUNK `product_id`, fetches SNKRDUNK trading histories, applies IQR outlier filtering, and returns Raw/A plus PSA 10 market data.
 
-- If the API exposes a server-side price or poster endpoint, call that endpoint.
-- Poster output must use the existing TCGPro poster design, not an ad hoc layout. The canonical implementation is `image_generator.generate_report(...)` from `https://github.com/Gavinzip/Tcg_pro_bot.git`, using the v3 templates `templates/v3/ai_studio_code (1).html` and `templates/v3/ai_studio_code.html`.
+Typical request:
+
+```bash
+curl -F "file=@/absolute/path/to/card.jpg" \
+  "https://renaissscan.zeabur.app/market-report?crop=true&crop_mode=tcgp_obb&fallback_to_original=true&top_k=5&include_posters=true"
+```
+
+Use response fields:
+
+- `recognition` for the scanner result
+- `snkr.product_id`, `snkr.url`, `snkr.history_status`
+- `prices.raw_A` for Raw/A latest, IQR average, counts, and excluded outliers
+- `prices.psa_10` for PSA 10 latest, IQR average, counts, and excluded outliers
+- `markdown` for the text report body
+- `files.markdown.url`, `files.profile.url`, and `files.market_data.url` for downloadable report/poster files
+
+- Poster output must use the existing TCGPro poster design from the server, not an ad hoc layout. The server-side implementation is based on `image_generator.generate_report(...)` from `https://github.com/Gavinzip/Tcg_pro_bot.git`, using the v3 templates `templates/v3/ai_studio_code (1).html` and `templates/v3/ai_studio_code.html`.
 - Market posters and text reports should directly show both Raw and PSA 10 prices when SNKRDUNK history data is available. Treat Raw as SNKRDUNK condition `A` unless the server returns a stricter raw bucket, and treat PSA 10 as condition `PSA 10`. Include latest, average, count, and source/product_id.
 - Do not append a separate Raw-vs-PSA price strip outside the TCGPro template. Put Raw pricing into the market-data poster itself: the former PriceCharting panel should become a clearly labeled Raw/A price trend/table when Raw history data is available.
 - Apply IQR quartile outlier filtering per bucket before charting or averaging market prices: keep records from `Q1 - 1.5*IQR` through `Q3 + 1.5*IQR`, and disclose how many records were excluded.
 - Text reports should follow a compact TCGPro Markdown shape: disclaimer, `# MARKET REPORT GENERATED`, card identity, direct Raw/A and PSA 10 price summary, recent transaction sections, IQR-filtered statistics, and source links.
 - Do not include the older prose-heavy sections by default: `市場熱度`, `卡片特點`, `收藏價值`, `競技頻率`.
-- Do not append `ai_analysis.report_markdown` by default. Request or include `ai_analysis` only when the user explicitly asks for AI advice/recommendations. The server may use a grading-card knowledge base from `CARD_SCAN_KNOWLEDGE_BASE_PATH`; do not run separate client-side AI analysis in the skill.
-- If no server-side poster endpoint is available, say that the scanner returned only recognition/SNKR metadata. For an explicit one-off preview/debug request, it is acceptable to render locally with the TCGPro v3 templates and clearly label the output as a preview.
+- Do not append AI analysis by default. Do not run separate client-side AI analysis in the skill.
+- If `/market-report` is missing from the selected API base, say that this server currently returned only recognition/SNKR metadata and that report/poster generation requires a deployment with `/market-report`.
 - If `/recognize` already returned `snkr.min_price` or `snkr.min_price_format`, it is safe to display that value as server-provided data.
 
 ## Reference
