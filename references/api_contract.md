@@ -18,7 +18,7 @@
 | `POST` | `/recognize` | Single-card recognition |
 | `POST` | `/recognize-cards` | Multi-card detection plus recognition |
 | `POST` | `/market-report` | Recognition plus SNKRDUNK Raw/A and PSA 10 prices, Markdown report, and TCGPro poster files |
-| `GET` | `/reports/{report_id}/{filename}` | Generated Markdown/PNG report file route |
+| `GET` | `/reports/{report_id}/{filename}` | Temporary generated Markdown/PNG report file route used by helpers to download local artifacts |
 | `GET` | `/reference-images/...` | Reference image route used by results |
 
 All image uploads use `multipart/form-data` with field name `file`.
@@ -82,7 +82,7 @@ Important parameters:
 | Parameter | Typical value | Notes |
 | --- | --- | --- |
 | `include_posters` | `true` | Generate TCGPro profile and market-data PNGs |
-| `include_poster_base64` | `false` | Use URLs by default; enable only if a client needs inline PNG payloads |
+| `include_poster_base64` | `false` | Helpers should download generated PNGs to local files; enable base64 only if a client needs inline PNG payloads |
 | `jpy_rate` | server default | JPY/USD conversion used for poster labels |
 
 Important response fields:
@@ -102,6 +102,8 @@ Important response fields:
 - `files.markdown.url`
 - `files.profile.url`
 - `files.market_data.url`
+
+The bundled `recognize_card.py report` command downloads these files by default and prints `local_files` paths. Final user-facing answers should attach/render the local Markdown and PNG files, not ask the user to open the temporary server URLs.
 
 If production `/openapi.json` does not list `/market-report`, say production has not deployed the report/poster endpoint yet. Do not fall back to client-side SNKR scraping, PriceCharting scraping, or local Playwright poster rendering unless the user explicitly asks for a one-off local preview.
 

@@ -157,6 +157,64 @@ def write_text(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def download_url_to_path(url: str, path: Path, timeout: float = 120) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            path.write_bytes(response.read())
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise SystemExit(f"HTTP {exc.code} while downloading {url}\n{detail}") from exc
+    except urllib.error.URLError as exc:
+        raise SystemExit(f"Could not download {url}: {exc}") from exc
+
+
+def report_output_dir(args: argparse.Namespace, payload: dict[str, Any]) -> Path:
+    if args.output_dir:
+        return Path(args.output_dir).expanduser().resolve()
+
+    report_id = str(payload.get("report_id") or f"report_{uuid.uuid4().hex[:10]}")
+    root = Path(os.environ.get("CARD_SCAN_OUTPUT_DIR", "card_scan_reports")).expanduser()
+    if not root.is_absolute():
+        root = Path.cwd() / root
+    return (root / report_id).resolve()
+
+
+def save_report_files(payload: dict[str, Any], output_dir: Path, timeout: float) -> dict[str, Path]:
+    files = payload.get("files") if isinstance(payload.get("files"), dict) else {}
+    local_files: dict[str, Path] = {}
+
+    markdown_path = output_dir / "market_report.md"
+    markdown = payload.get("markdown")
+    if markdown:
+        write_text(markdown_path, str(markdown))
+        local_files["markdown"] = markdown_path
+    else:
+        markdown_file = files.get("markdown") if isinstance(files, dict) else {}
+        markdown_url = markdown_file.get("url") if isinstance(markdown_file, dict) else None
+        if markdown_url:
+            download_url_to_path(str(markdown_url), markdown_path, timeout)
+            local_files["markdown"] = markdown_path
+
+    for key, filename in (("profile", "poster_profile.png"), ("market_data", "poster_market_data.png")):
+        value = files.get(key) if isinstance(files, dict) else None
+        if not isinstance(value, dict):
+            continue
+        path = output_dir / filename
+        encoded = value.get("png_base64")
+        if encoded:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(base64.b64decode(str(encoded)))
+            local_files[key] = path
+            continue
+        url = value.get("url")
+        if url:
+            download_url_to_path(str(url), path, timeout)
+            local_files[key] = path
+
+    return local_files
+
+
 def save_debug_crop(path: Path, payload: dict[str, Any]) -> None:
     encoded = ((payload.get("crop") or {}).get("debug_crop_jpeg_base64") or "").strip()
     if not encoded:
@@ -275,7 +333,13 @@ def print_detect_summary(payload: dict[str, Any], warnings: list[str]) -> None:
             )
 
 
-def print_market_report_summary(payload: dict[str, Any], warnings: list[str]) -> None:
+def print_market_report_summary(
+    payload: dict[str, Any],
+    warnings: list[str],
+    local_files: dict[str, Path] | None = None,
+    *,
+    print_server_urls: bool = False,
+) -> None:
     recognition = payload.get("recognition") if isinstance(payload.get("recognition"), dict) else {}
     results = recognition.get("results") if isinstance(recognition.get("results"), list) else []
     top = results[0] if results and isinstance(results[0], dict) else {}
@@ -324,8 +388,15 @@ def print_market_report_summary(payload: dict[str, Any], warnings: list[str]) ->
     print(price_line("raw_A", raw))
     print(price_line("psa_10", psa))
 
-    if files:
-        print("files:")
+    if local_files:
+        print("local_files:")
+        for key in ("markdown", "profile", "market_data"):
+            path = local_files.get(key)
+            if path:
+                print(f"- {key}: {path}")
+
+    if print_server_urls and files:
+        print("server_files:")
         for key in ("markdown", "profile", "market_data"):
             value = files.get(key)
             if isinstance(value, dict):
@@ -470,6 +541,9 @@ def command_report(args: argparse.Namespace) -> None:
         headers={"Content-Type": content_type},
         timeout=args.timeout,
     )
+    local_files: dict[str, Path] = {}
+    if args.download_files:
+        local_files = save_report_files(payload, report_output_dir(args, payload), args.timeout)
     if args.json_out:
         write_json(Path(args.json_out).expanduser().resolve(), payload)
     if args.markdown_out:
@@ -477,7 +551,12 @@ def command_report(args: argparse.Namespace) -> None:
     if args.raw_json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
-        print_market_report_summary(payload, warnings)
+        print_market_report_summary(
+            payload,
+            warnings,
+            local_files,
+            print_server_urls=args.print_server_urls,
+        )
 
 
 def add_common(parser: argparse.ArgumentParser) -> None:
@@ -532,7 +611,10 @@ def build_parser() -> argparse.ArgumentParser:
     detect.add_argument("--skip-health-check", action="store_true")
     detect.set_defaults(func=command_detect)
 
-    report = subparsers.add_parser("report", help="Generate a server-side market report and poster URLs")
+    report = subparsers.add_parser(
+        "report",
+        help="Generate a server-side market report and download Markdown/PNG files",
+    )
     add_common(report)
     report.add_argument("image", help="Path to image file")
     report.add_argument("--crop", action=argparse.BooleanOptionalAction, default=True)
@@ -547,6 +629,21 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--include-posters", action=argparse.BooleanOptionalAction, default=True)
     report.add_argument("--include-poster-base64", action=argparse.BooleanOptionalAction, default=False)
     report.add_argument("--jpy-rate", type=float, default=150.0)
+    report.add_argument(
+        "--download-files",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Download Markdown and poster PNG files locally after report generation",
+    )
+    report.add_argument(
+        "--output-dir",
+        help="Directory for downloaded report files; defaults to ./card_scan_reports/<report_id>",
+    )
+    report.add_argument(
+        "--print-server-urls",
+        action="store_true",
+        help="Also print temporary server file URLs for debugging",
+    )
     report.add_argument("--json-out", help="Save raw JSON response to this path")
     report.add_argument("--markdown-out", help="Save Markdown report body to this path")
     report.add_argument("--skip-health-check", action="store_true")

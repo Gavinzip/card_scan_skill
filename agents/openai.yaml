@@ -1,6 +1,6 @@
 interface:
   display_name: "Renaiss Card Scan"
-  short_description: "Scan TCG images and return SNKR IDs"
-  default_prompt: "Use $renaiss-card-scan to identify this card image and return the top SNKR product ID."
+  short_description: "Scan TCG images, prices, and local report files"
+  default_prompt: "Use $renaiss-card-scan to identify this card image, then return local Markdown and poster files when a report is requested."
 policy:
   allow_implicit_invocation: true

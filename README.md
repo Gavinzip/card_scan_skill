@@ -38,10 +38,18 @@ python3 ~/.codex/skills/renaiss-card-scan/scripts/recognize_card.py recognize /a
 ```
 
 Generate the server-side market report and TCGPro posters when the selected API
-base has `/market-report` deployed:
+base has `/market-report` deployed. The helper downloads the Markdown and PNG
+files locally by default:
 
 ```bash
 python3 ~/.codex/skills/renaiss-card-scan/scripts/recognize_card.py report /absolute/path/to/card.jpg
+```
+
+Choose the local output directory:
+
+```bash
+python3 ~/.codex/skills/renaiss-card-scan/scripts/recognize_card.py report /absolute/path/to/card.jpg \
+  --output-dir /absolute/path/to/output-folder
 ```
 
 Save full JSON:
