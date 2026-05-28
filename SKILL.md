@@ -105,6 +105,7 @@ Use response fields:
 - `snkr.product_id`, `snkr.url`, `snkr.history_status`
 - `prices.raw_A` for Raw/A latest, IQR average, counts, and excluded outliers
 - `prices.psa_10` for PSA 10 latest, IQR average, counts, and excluded outliers
+- `prices.fx_rate` for the live USD/JPY rate the server used when converting SNKRDUNK JPY histories to USD
 - `markdown` for the text report body
 - `local_files.markdown`, `local_files.profile`, and `local_files.market_data` from the helper output as the deliverable files
 - `files.markdown.url`, `files.profile.url`, and `files.market_data.url` only as internal transport/debug links

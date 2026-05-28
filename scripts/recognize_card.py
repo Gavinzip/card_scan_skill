@@ -347,6 +347,7 @@ def print_market_report_summary(
     prices = payload.get("prices") if isinstance(payload.get("prices"), dict) else {}
     raw = prices.get("raw_A") if isinstance(prices.get("raw_A"), dict) else {}
     psa = prices.get("psa_10") if isinstance(prices.get("psa_10"), dict) else {}
+    fx_rate = prices.get("fx_rate") if isinstance(prices.get("fx_rate"), dict) else {}
     files = payload.get("files") if isinstance(payload.get("files"), dict) else {}
 
     print(f"status: {compact(payload.get('status'))}")
@@ -387,6 +388,13 @@ def print_market_report_summary(
 
     print(price_line("raw_A", raw))
     print(price_line("psa_10", psa))
+    if fx_rate:
+        print(
+            "fx_rate: "
+            f"1 USD = {float(fx_rate.get('usd_jpy') or 0):.4f} JPY "
+            f"source={compact(fx_rate.get('source'))} "
+            f"status={compact(fx_rate.get('status'))}"
+        )
 
     if local_files:
         print("local_files:")
@@ -628,7 +636,12 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--slab-barcode-lookup", action=argparse.BooleanOptionalAction, default=True)
     report.add_argument("--include-posters", action=argparse.BooleanOptionalAction, default=True)
     report.add_argument("--include-poster-base64", action=argparse.BooleanOptionalAction, default=False)
-    report.add_argument("--jpy-rate", type=float, default=150.0)
+    report.add_argument(
+        "--jpy-rate",
+        type=float,
+        default=None,
+        help="Optional manual USD/JPY override. Omit to let the server fetch live FX.",
+    )
     report.add_argument(
         "--download-files",
         action=argparse.BooleanOptionalAction,

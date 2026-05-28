@@ -52,6 +52,9 @@ python3 ~/.codex/skills/renaiss-card-scan/scripts/recognize_card.py report /abso
   --output-dir /absolute/path/to/output-folder
 ```
 
+The server fetches the live USD/JPY exchange rate for market reports by default.
+Use `--jpy-rate` only when manually overriding that conversion.
+
 Save full JSON:
 
 ```bash

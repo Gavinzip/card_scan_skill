@@ -83,7 +83,7 @@ Important parameters:
 | --- | --- | --- |
 | `include_posters` | `true` | Generate TCGPro profile and market-data PNGs |
 | `include_poster_base64` | `false` | Helpers should download generated PNGs to local files; enable base64 only if a client needs inline PNG payloads |
-| `jpy_rate` | server default | JPY/USD conversion used for poster labels |
+| `jpy_rate` | omit normally | Optional manual USD/JPY override. If omitted, the server fetches the live USD/JPY rate and converts SNKRDUNK JPY histories to USD. |
 
 Important response fields:
 
@@ -92,6 +92,8 @@ Important response fields:
 - `snkr.history_status`: status of the SNKRDUNK trading-history request
 - `prices.source`: expected to be SNKRDUNK trading histories
 - `prices.iqr_method`: outlier filter rule
+- `prices.fx_rate.usd_jpy`: USD/JPY rate used for conversion
+- `prices.fx_rate.source`: `https://open.er-api.com/v6/latest/USD`, `request_override`, or fallback source
 - `prices.raw_A.latest_price_usd`
 - `prices.raw_A.iqr_average_usd`
 - `prices.raw_A.kept_count`, `total_count`, `outlier_count`
