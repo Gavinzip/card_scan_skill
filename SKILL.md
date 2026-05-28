@@ -80,8 +80,7 @@ If the user asks to check prices, produce the text report, or generate a poster,
 Typical request:
 
 ```bash
-curl -F "file=@/absolute/path/to/card.jpg" \
-  "https://renaissscan.zeabur.app/market-report?crop=true&crop_mode=tcgp_obb&fallback_to_original=true&top_k=5&include_posters=true"
+python3 ~/.codex/skills/renaiss-card-scan/scripts/recognize_card.py report /absolute/path/to/card.jpg
 ```
 
 Use response fields:

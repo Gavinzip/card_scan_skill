@@ -91,6 +91,14 @@ def load_health(api_base: str) -> dict[str, Any]:
     return request_json("GET", build_url(api_base, "/health"))
 
 
+def load_openapi_paths(api_base: str) -> set[str]:
+    payload = request_json("GET", build_url(api_base, "/openapi.json"), timeout=30)
+    paths = payload.get("paths")
+    if not isinstance(paths, dict):
+        return set()
+    return set(paths.keys())
+
+
 def health_warnings(health: dict[str, Any], crop_mode: str | None = None) -> list[str]:
     warnings: list[str] = []
     available = health.get("available_indexes") or {}
@@ -142,6 +150,11 @@ def compact(value: Any) -> str:
 def write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
 def save_debug_crop(path: Path, payload: dict[str, Any]) -> None:
@@ -262,6 +275,63 @@ def print_detect_summary(payload: dict[str, Any], warnings: list[str]) -> None:
             )
 
 
+def print_market_report_summary(payload: dict[str, Any], warnings: list[str]) -> None:
+    recognition = payload.get("recognition") if isinstance(payload.get("recognition"), dict) else {}
+    results = recognition.get("results") if isinstance(recognition.get("results"), list) else []
+    top = results[0] if results and isinstance(results[0], dict) else {}
+    snkr = payload.get("snkr") if isinstance(payload.get("snkr"), dict) else {}
+    prices = payload.get("prices") if isinstance(payload.get("prices"), dict) else {}
+    raw = prices.get("raw_A") if isinstance(prices.get("raw_A"), dict) else {}
+    psa = prices.get("psa_10") if isinstance(prices.get("psa_10"), dict) else {}
+    files = payload.get("files") if isinstance(payload.get("files"), dict) else {}
+
+    print(f"status: {compact(payload.get('status'))}")
+    print(f"report_id: {compact(payload.get('report_id'))}")
+    if warnings:
+        print("warnings:")
+        for item in warnings:
+            print(f"- {item}")
+    if payload.get("poster_error"):
+        print(f"poster_error: {payload.get('poster_error')}")
+
+    if top:
+        print(f"top_card: {best_name(top)}")
+        print(
+            "top_identity: "
+            f"set={compact(top.get('set_id'))} "
+            f"number={compact(top.get('card_code'))} "
+            f"language={compact(top.get('language'))} "
+            f"variant={compact(top.get('variant'))} "
+            f"edition={compact(top.get('edition'))}"
+        )
+
+    print(f"snkr_product_id: {compact(snkr.get('product_id'))}")
+    if snkr.get("url"):
+        print(f"snkr_url: {snkr.get('url')}")
+    print(f"snkr_history_status: {compact(snkr.get('history_status'))}")
+
+    def price_line(label: str, summary: dict[str, Any]) -> str:
+        latest = summary.get("latest_price_usd", summary.get("latest_usd"))
+        average = summary.get("iqr_average_usd", summary.get("average_usd"))
+        return (
+            f"{label}: "
+            f"latest=${float(latest or 0):.2f} "
+            f"iqr_avg=${float(average or 0):.2f} "
+            f"kept={compact(summary.get('kept_count'))}/{compact(summary.get('total_count'))} "
+            f"outliers={compact(summary.get('outlier_count', summary.get('dropped_count')))}"
+        )
+
+    print(price_line("raw_A", raw))
+    print(price_line("psa_10", psa))
+
+    if files:
+        print("files:")
+        for key in ("markdown", "profile", "market_data"):
+            value = files.get(key)
+            if isinstance(value, dict):
+                print(f"- {key}: {compact(value.get('url'))}")
+
+
 def command_health(args: argparse.Namespace) -> None:
     payload = load_health(args.api_base)
     if args.raw_json:
@@ -361,6 +431,55 @@ def command_detect(args: argparse.Namespace) -> None:
         print_detect_summary(payload, warnings)
 
 
+def command_report(args: argparse.Namespace) -> None:
+    image_path = Path(args.image).expanduser().resolve()
+    if not image_path.exists():
+        raise SystemExit(f"Image not found: {image_path}")
+
+    warnings: list[str] = []
+    if not args.skip_openapi_check:
+        paths = load_openapi_paths(args.api_base)
+        if "/market-report" not in paths:
+            raise SystemExit(
+                f"{clean_api_base(args.api_base)} does not expose /market-report yet. "
+                "Use a deployed API base with /market-report or wait for production deployment."
+            )
+    if not args.skip_health_check:
+        health = load_health(args.api_base)
+        warnings = health_warnings(health, args.crop_mode)
+
+    params = {
+        "crop": args.crop,
+        "crop_mode": args.crop_mode,
+        "fallback_to_original": args.fallback_to_original,
+        "top_k": args.top_k,
+        "per_index_top_k": args.per_index_top_k,
+        "language_rerank": args.language_rerank,
+        "language_ocr": args.language_ocr,
+        "language_ocr_engine": args.language_ocr_engine,
+        "slab_barcode_lookup": args.slab_barcode_lookup,
+        "include_posters": args.include_posters,
+        "include_poster_base64": args.include_poster_base64,
+        "jpy_rate": args.jpy_rate,
+    }
+    body, content_type = multipart_file_body("file", image_path)
+    payload = request_json(
+        "POST",
+        build_url(args.api_base, "/market-report", params),
+        body=body,
+        headers={"Content-Type": content_type},
+        timeout=args.timeout,
+    )
+    if args.json_out:
+        write_json(Path(args.json_out).expanduser().resolve(), payload)
+    if args.markdown_out:
+        write_text(Path(args.markdown_out).expanduser().resolve(), str(payload.get("markdown") or ""))
+    if args.raw_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print_market_report_summary(payload, warnings)
+
+
 def add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--api-base", default=DEFAULT_API_BASE, help="Scanner API base URL")
     parser.add_argument("--timeout", type=float, default=120, help="HTTP timeout in seconds")
@@ -412,6 +531,27 @@ def build_parser() -> argparse.ArgumentParser:
     detect.add_argument("--json-out", help="Save raw JSON response to this path")
     detect.add_argument("--skip-health-check", action="store_true")
     detect.set_defaults(func=command_detect)
+
+    report = subparsers.add_parser("report", help="Generate a server-side market report and poster URLs")
+    add_common(report)
+    report.add_argument("image", help="Path to image file")
+    report.add_argument("--crop", action=argparse.BooleanOptionalAction, default=True)
+    report.add_argument("--crop-mode", default="tcgp_obb")
+    report.add_argument("--fallback-to-original", action=argparse.BooleanOptionalAction, default=True)
+    report.add_argument("--top-k", type=int, default=5)
+    report.add_argument("--per-index-top-k", type=int, default=5)
+    report.add_argument("--language-rerank", action=argparse.BooleanOptionalAction, default=True)
+    report.add_argument("--language-ocr", action=argparse.BooleanOptionalAction, default=True)
+    report.add_argument("--language-ocr-engine", default="rapidocr")
+    report.add_argument("--slab-barcode-lookup", action=argparse.BooleanOptionalAction, default=True)
+    report.add_argument("--include-posters", action=argparse.BooleanOptionalAction, default=True)
+    report.add_argument("--include-poster-base64", action=argparse.BooleanOptionalAction, default=False)
+    report.add_argument("--jpy-rate", type=float, default=150.0)
+    report.add_argument("--json-out", help="Save raw JSON response to this path")
+    report.add_argument("--markdown-out", help="Save Markdown report body to this path")
+    report.add_argument("--skip-health-check", action="store_true")
+    report.add_argument("--skip-openapi-check", action="store_true")
+    report.set_defaults(func=command_report)
 
     return parser
 
